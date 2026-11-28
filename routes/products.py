@@ -1,14 +1,16 @@
 """ -- Products Routes -- """
 
 from fastapi.routing import APIRouter
-from fastapi import Depends,status
+from fastapi import Depends,status,HTTPException
+from sqlalchemy.orm import Session
 from typing import Annotated
 from schemas.products_schema import (
     ProductCreate,
     ProductResponse,
     ProductUpdate
 )
-from db.database import get_session, SessionLocal
+
+from db.database import get_session
 from services.products_service import ProductService
 # from sqlalchemy import select
 # from models.products import Product
@@ -25,7 +27,7 @@ router = APIRouter(
     "/", 
     response_model= list[ProductResponse]
 )
-def get_products(db:Annotated[SessionLocal, Depends(get_session)]):
+def get_products(db:Annotated[Session, Depends(get_session)]):
     return ProductService.read_products(db)
 
 
@@ -35,8 +37,14 @@ def get_products(db:Annotated[SessionLocal, Depends(get_session)]):
     response_model = ProductResponse , 
     status_code = status.HTTP_201_CREATED
     )
-def new_product(product_data:ProductCreate,db:Annotated[SessionLocal, Depends(get_session)]):
-    return ProductService.create_product(db, product_data)
+def new_product(product_data:ProductCreate,db:Annotated[Session, Depends(get_session)]):
+    try:
+        return ProductService.create_product(db, product_data)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error)
+        )
 
 
 
@@ -44,7 +52,7 @@ def new_product(product_data:ProductCreate,db:Annotated[SessionLocal, Depends(ge
     "/{id}", 
     response_model= ProductResponse
     )
-def get_product(db : Annotated[SessionLocal, Depends(get_session)], id:int):
+def get_product(db : Annotated[Session, Depends(get_session)], id:int):
     return ProductService.read_product_byid(db, id)
 
 
@@ -52,13 +60,13 @@ def get_product(db : Annotated[SessionLocal, Depends(get_session)], id:int):
     "/{id}", 
     response_model = ProductResponse
     )
-def update_product(id:int, product_data:ProductUpdate, db:Annotated[SessionLocal, Depends(get_session)]):
+def update_product(id:int, product_data:ProductUpdate, db:Annotated[Session, Depends(get_session)]):
     return ProductService.update_product_byid(db,id,product_data)
 
 
 @router.delete(
     "/{id}"
     )
-def delete_product(id:int , db:Annotated[SessionLocal, Depends(get_session)]):
+def delete_product(id:int , db:Annotated[Session, Depends(get_session)]):
     return  ProductService.delete_product_byid(db,id)
 

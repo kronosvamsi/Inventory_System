@@ -1,22 +1,26 @@
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+# from sqlalchemy import create_engine
+# from sqlalchemy.orm import sessionmaker
 from core.settings import settings
+from sqlalchemy.ext.asyncio import(
+    create_async_engine,
+    async_sessionmaker,
+    AsyncSession
+)
+from collections.abc import AsyncGenerator
 
-engine = create_engine(url = settings.DATABASE_URL,echo= True)
-SessionLocal = sessionmaker(
+engine = create_async_engine(url = settings.DATABASE_URL,echo= True)
+SessionLocal = async_sessionmaker(
     bind=engine,
     autoflush=False,
-    autocommit=False
+    expire_on_commit=False
 )
 
-def get_session():
-    session = SessionLocal()
-    try:
-        yield session
-    
-    finally:
-        session.close()
+async def get_session() -> AsyncGenerator[AsyncSession, None]:
+   async with SessionLocal() as session:
+    yield session
 
 """ Db connection check """
-# with engine.connect() as conn:
+# async with engine.connect() as conn:
+
 #     print("Db connected successfully!")
+#     engine.dispose()
