@@ -3,7 +3,8 @@
 
 """
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.products import Product
 from models.inventory import Inventory
@@ -16,60 +17,62 @@ from schemas.products_schema import (
 class ProductService():
     
     @staticmethod
-    def create_product(db:Session, product_data:ProductCreate):
-        ## check whether SKU alrady exists
-        existing_product = db.scalar(
-            select(Product).where(
-                Product.sku == product_data.sku
+    async def create_product(db:AsyncSession, product_data:ProductCreate):
+        async with db.begin():
+                 ## check whether SKU alrady exists
+            existing_product = await db.scalar(
+                select(Product).where(
+                    Product.sku == product_data.sku
+                
+                )
+            )
             
+            if existing_product :
+                raise ValueError(
+                    f"Product with SKU {product_data.sku} already exists"
+                )
+            
+            # Create Product
+            product = Product(
+                name=product_data.name,
+                sku=product_data.sku,
+                category_id=product_data.category_id,
+                price=product_data.price,
             )
-        )
-        
-        if existing_product :
-            raise ValueError(
-                f"Product with SKU {product_data.sku} already exists"
+            
+            db.add(product)
+            
+            # Flush so PostgreSQL generates product.id
+            await db.flush()
+
+            # Create Inventory record for this product
+            inventory = Inventory(
+                product_id=product.id,
+                quantity_available=product_data.initial_quantity,
+                reorder_level=product_data.reorder_level,
             )
-        
-         # Create Product
-        product = Product(
-            name=product_data.name,
-            sku=product_data.sku,
-            category_id=product_data.category_id,
-            price=product_data.price,
-        )
-        
-        db.add(product)
-        
-        # Flush so PostgreSQL generates product.id
-        db.flush()
 
-        # Create Inventory record for this product
-        inventory = Inventory(
-            product_id=product.id,
-            quantity_available=product_data.initial_quantity,
-            reorder_level=product_data.reorder_level,
-        )
+            db.add(inventory)
 
-        db.add(inventory)
+            # db.commit()
 
-        db.commit()
-
-        db.refresh(product)
+            # await db.refresh(product)
         
         return product
+   
     
     @staticmethod
-    def read_products(db : Session):
-        products = db.scalars(
+    async def read_products(db : AsyncSession):
+        products = await db.scalars(
             select(Product).order_by(Product.id)
-        ).all()
+        )
         # print("db records ",db_records )
         
-        return products
+        return products.all()
     
     @staticmethod
-    def read_product_byid(db:Session , product_id :int):
-        product = db.scalar( 
+    async def read_product_byid(db:AsyncSession , product_id :int):
+        product = await db.scalar( 
             select(Product).where(
                 Product.id == product_id
             )
@@ -81,44 +84,47 @@ class ProductService():
         return product
     
     @staticmethod  
-    def update_product_byid(db : Session, product_id : int , product_data : ProductUpdate):
-        product = db.scalar(
-            select(Product).where(
-                Product.id == product_id
+    async def update_product_byid(db : AsyncSession, product_id : int , product_data : ProductUpdate):
+        async with db.begin():
+            product =await db.scalar(
+                select(Product)
+                .options(selectinload(Product.inventory))
+                .where(Product.id == product_id)
+)
+            if not product:
+                raise ValueError(
+                    f"Product with id {product_id} not found"
+                )
+            update_data = product_data.model_dump(
+                exclude_unset=True
             )
-        )
-        if not product:
-            raise ValueError(
-                f"Product with id {product_id} not found"
-            )
-        update_data = product_data.model_dump(
-            exclude_unset=True
-        )
-        for field, value in update_data.items():
-            if field == "reorder_level":
-                product.inventory.reorder_level = value
-            else:
-                setattr(product, field, value)
-        
-        db.commit()
-        
-        db.refresh(product)
+  
+            for field, value in update_data.items():
+                if field == "reorder_level":
+                    product.inventory.reorder_level = value
+                else:
+                    setattr(product, field, value)
+            
+           
+            # db.commit()
+            
 
         return product
     
     @staticmethod
-    def delete_product_byid(db : Session, product_id : int):
-        product = db.scalar(
-            select(Product).where(
-                Product.id == product_id
+    async def delete_product_byid(db : AsyncSession, product_id : int):
+        async with db.begin():
+            product = await db.scalar(
+                select(Product).where(
+                    Product.id == product_id
+                )
             )
-        )
-        if not product:
-            raise ValueError(
-                f" Product with id {product_id} not found"
-            )
-        db.delete(product)
-        db.commit()
+            if not product:
+                raise ValueError(
+                    f" Product with id {product_id} not found"
+                )
+            await db.delete(product)
+            # db.commit()
         
         return {
             "message" : f"Product {product_id} deleted successfully"

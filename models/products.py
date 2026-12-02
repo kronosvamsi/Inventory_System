@@ -35,7 +35,9 @@ class Product(Base):
         "InventoryTransaction",
         back_populates="product"
     )
-    inventory =     relationship("Inventory", back_populates="product",uselist=False)
+    inventory =     relationship("Inventory", back_populates="product",uselist=False, 
+    cascade="all, delete-orphan",
+    passive_deletes=True)
 
     purchase_order = relationship("PurchaseOrder",back_populates="product")
 
