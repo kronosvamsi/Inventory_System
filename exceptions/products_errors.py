@@ -1,4 +1,4 @@
-from fastapi import Request
+from fastapi import Request,status
 from fastapi.responses import JSONResponse
 
 class ProductNotFoundError(Exception):
@@ -22,7 +22,7 @@ class NewQuantityError(Exception):
 
 def negative_quantity_handler(request:Request, exc:NegativeQuantityError):
     return JSONResponse(
-        status_code=400,
+        status_code=status.HTTP_409_CONFLICT,
         content = {
             "error":"Negative_Quantity", 
             "msg":exc.message ,
@@ -32,7 +32,7 @@ def negative_quantity_handler(request:Request, exc:NegativeQuantityError):
 
 def new_quantity_handler(request:Request, exc:NewQuantityError):
     return JSONResponse(
-        status_code=400,
+        status_code=status.HTTP_409_CONFLICT,
         content = {
             "error":"New_Quantity_Error", 
             "msg":exc.message ,

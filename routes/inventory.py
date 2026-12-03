@@ -1,7 +1,8 @@
 """ Inventory API endpoints """
 
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+# from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 from db.database import get_session
 from schemas.inventory_schema import (
     ReceiveStockRequest, 
@@ -9,6 +10,7 @@ from schemas.inventory_schema import (
     AdjustStockRequest,
     StockResponse
 )
+from schemas.inventory_schema import StockConflictError
 from services.inventory_service import InventoryService
 
 
@@ -19,24 +21,31 @@ router = APIRouter(
     
 )
 
-@router.post("/receive")
-def receive_stock(request:ReceiveStockRequest, db:Session = Depends(get_session)):
+STOCK_CONFLICT_RESPONSE = {
+    409:{
+        "model": StockConflictError,
+        "description": "Stock operation conflicts with business rules"
+    }
+}
+
+@router.post("/receive", responses=STOCK_CONFLICT_RESPONSE)
+async def receive_stock(request:ReceiveStockRequest, db:AsyncSession = Depends(get_session)):
     service = InventoryService()
-    result = service.receive_stock(db,request)
+    result = await service.receive_stock(db,request)
     return {"message":result}
 
-@router.post("/send")
-def send_stock(request:SellStockRequest, db:Session = Depends(get_session)):
+@router.post("/send" , responses = STOCK_CONFLICT_RESPONSE)
+async def send_stock(request:SellStockRequest, db:AsyncSession = Depends(get_session)):
     service = InventoryService()
-    result = service.sell_stock(db, request)
+    result = await service.sell_stock(db, request)
     return {"message":result}
 
-@router.post("/adjust")
-def adjust_stock(request:AdjustStockRequest, db:Session = Depends(get_session)):
+@router.post("/adjust",  responses = STOCK_CONFLICT_RESPONSE)
+async def adjust_stock(request:AdjustStockRequest, db:AsyncSession = Depends(get_session)):
     service = InventoryService()
-    result = service.adjust_stock(db,request)
+    result = await service.adjust_stock(db,request)
     return {"message":result}
 
 @router.get("/all", response_model = list[StockResponse])
-def inventory(db:Session = Depends(get_session)):
-    return InventoryService.get_inventory_items(db)
+async def inventory(db:AsyncSession = Depends(get_session)):
+    return await InventoryService.get_inventory_items(db)

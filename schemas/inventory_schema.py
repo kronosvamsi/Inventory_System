@@ -12,7 +12,9 @@ class SellStockRequest(BaseStockRequest):
     reference_type : str | None = None
     reference_id :int | None = None
 
-class AdjustStockRequest(BaseStockRequest):
+class AdjustStockRequest(BaseModel):
+    product_id:int
+    new_quantity:int
     reference_type:str | None = None
     reference_id:int | None = None
     reason:str
@@ -24,6 +26,11 @@ class StockResponse(BaseModel):
     reorder_level :int
 
     model_config = ConfigDict(from_attributes = True)
+
+class StockConflictError(BaseModel):
+    error: str
+    msg: str
+    quantity: int
 
 """" Check fields inherited """
 # print(ReceiveStockRequest.model_fields.keys())

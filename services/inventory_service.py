@@ -1,6 +1,7 @@
 """ Inventory process """
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from models.inventory import Inventory
 from models.instock import InventoryTransaction
 from models.instock import TransactionType
@@ -20,15 +21,17 @@ class InventoryService():
     def __init__(self):
         pass
     
-    def _get_product(self, db, product_id):
-        record =  db.scalars(select(Product).where(Product.id == product_id)).first()
+    async def _get_product(self, db:AsyncSession, product_id):
+        record =  await db.scalar(select(Product).where(Product.id == product_id))
+        
         if record is None:
             raise ProductNotFoundError( message = "The Product not found",product_id = product_id)
         return record
     
     
-    def _get_inventory(self,db,product_id):
-        record  = db.scalars(select(Inventory).filter_by(product_id = product_id)).first()
+    async def _get_inventory(self,db:AsyncSession,product_id):
+        record  = await db.scalar(select(Inventory).where(Inventory.product_id == product_id).with_for_update())
+       
         if record is None:
             raise InventoryNotFoundError(message = "No Inventory record found",product_id= product_id)
         return record
@@ -42,10 +45,10 @@ class InventoryService():
             raise NewQuantityError(message = "New Quantity should be positive(greater or equal to zero)", quantity = quantity)
     
     
-    def validate_and_get_inventory_record(self, db,request):
+    async def validate_and_get_inventory_record(self, db,request):
         self._validate_request_quantity(request.quantity)
-        product = self._get_product(db,request.product_id)
-        return  self._get_inventory(db, request.product_id)
+        await self._get_product(db,request.product_id)
+        return  await self._get_inventory(db, request.product_id)
     
     @staticmethod
     def increase_stock_and_transaction(inventory_record,request,db):
@@ -69,47 +72,50 @@ class InventoryService():
         db.add(transaction)
     
     @db_exc_handler
-    def receive_stock(self, db, request):
-        inventory_record = self.validate_and_get_inventory_record(db,request)
-        self.increase_stock_and_transaction(inventory_record, request,db)
-        db.commit()
-        db.refresh(inventory_record)
+    async def receive_stock(self, db:AsyncSession, request):
+        async with db.begin():
+            inventory_record = await self.validate_and_get_inventory_record(db,request)
+            self.increase_stock_and_transaction(inventory_record, request,db)
+            await db.flush()
+           
         return inventory_record
     
     @db_exc_handler
-    def sell_stock(self,db, request):
-        inventory_record = self.validate_and_get_inventory_record(db,request)
-        self.decrease_stock_and_transaction(inventory_record,request,db)
-        db.commit()
-        db.refresh(inventory_record)
+    async def sell_stock(self,db, request):
+        async with db.begin():
+            inventory_record = await self.validate_and_get_inventory_record(db,request)
+            self.decrease_stock_and_transaction(inventory_record,request,db)
+            await db.flush()
+
         return inventory_record
 
     @db_exc_handler
-    def adjust_stock(self,db, request):
-        self._validate_new_quantity(request.new_quantity)
-        product = self._get_product(db, request.product_id)
-        inventory_record = self._get_inventory(db, request.product_id)
-        
-        old_quantity = inventory_record.quantity_available
-        difference = request.new_quantity - old_quantity
-        inventory_record.quantity_available =  request.new_quantity 
-        
-        transaction = InventoryTransaction(product_id = product.id, quantity = difference,
-          transaction_type = TransactionType.ADJUSTMENT, reference_type = request.reference_type, 
-          reference_id = request.reference_id
-        )
-        
-        db.add(transaction)
-        db.commit()
-        db.refresh(inventory_record)
+    async def adjust_stock(self,db, request):
+        async with db.begin():
+            self._validate_new_quantity(request.new_quantity)
+            await self._get_product(db, request.product_id)
+            inventory_record = await self._get_inventory(db, request.product_id)
+            
+            old_quantity = inventory_record.quantity_available
+            difference = request.new_quantity - old_quantity
+            inventory_record.quantity_available =  request.new_quantity 
+            
+            transaction = InventoryTransaction(product_id = request.product_id, quantity = difference,
+            transaction_type = TransactionType.ADJUSTMENT, reference_type = request.reference_type, 
+            reference_id = request.reference_id
+            )
+            
+            db.add(transaction)
+            await db.flush()
+            # db.refresh(inventory_record)
         return inventory_record
     
     @staticmethod  
-    def get_inventory_items(db):
-        inventory_items = db.execute(
+    async def get_inventory_items(db):
+        inventory_items = await db.execute(
             select(Inventory).order_by(Inventory.id)
-            ).scalars().all()
+            )
         
         # print("items:",inventory_items)
-        return inventory_items
+        return inventory_items.scalars().all()
         
